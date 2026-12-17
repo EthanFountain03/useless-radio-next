@@ -573,11 +573,11 @@ body:not(.mobile-device) {
     }
     
     .mobile-device .personal-icon {
-        width: 36px;
-        height: 36px;
-        margin: 0;
+        width: 26px;
+        height: 26px;
+        margin: 1px 2px;
     }
-    
+
     .mobile-device .personal-icon-img {
         width: 18px;
         height: 18px;
@@ -1254,9 +1254,9 @@ body:not(.mobile-device) {
 }
 
 .mobile-device .personal-icon {
-    width: 48px;
-    height: 48px;
-    margin: 6px 4px;
+    width: 32px;
+    height: 32px;
+    margin: 2px 3px;
 }
 
 .personal-icon:hover {
@@ -1276,8 +1276,8 @@ body:not(.mobile-device) {
 }
 
 .mobile-device .personal-icon-img {
-    width: 44px;
-    height: 44px;
+    width: 24px;
+    height: 24px;
 }
 
 .personal-icon::after {
@@ -1346,6 +1346,7 @@ body:not(.mobile-device) {
     align-items: center;
     gap: 6px;
     margin-right: 6px;
+    flex-shrink: 0;
 }
 
 .system-tray {
@@ -1356,6 +1357,8 @@ body:not(.mobile-device) {
     border: 1px inset #c0c0c0;
     height: 40px;
     background: #c0c0c0;
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .mobile-device .tray-icons {
@@ -1369,6 +1372,7 @@ body:not(.mobile-device) {
 .clock {
     font-size: 12px;
     color: black;
+    white-space: nowrap;
 }
 
 .next-drop {
@@ -1380,6 +1384,8 @@ body:not(.mobile-device) {
     height: 40px;
     background: #c0c0c0;
     justify-content: center;
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .mobile-device .next-drop {
