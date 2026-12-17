@@ -1254,9 +1254,10 @@ body:not(.mobile-device) {
 }
 
 .mobile-device .personal-icon {
-    width: 32px;
-    height: 32px;
-    margin: 2px 3px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    margin: 4px 2px;
 }
 
 .personal-icon:hover {
@@ -1276,8 +1277,8 @@ body:not(.mobile-device) {
 }
 
 .mobile-device .personal-icon-img {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
 }
 
 .personal-icon::after {

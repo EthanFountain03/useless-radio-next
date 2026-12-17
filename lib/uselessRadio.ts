@@ -1023,11 +1023,11 @@ const IMAGE_SIZES = {
     },
     // Mobile taskbar icon sizes
     taskbarMobile: {
-        'Swampfoot': { width: 24, height: 24 }, // Mobile size
-        'Owen-Givens': { width: 24, height: 24 }, // Mobile size
-        'Mannisupreme': { width: 24, height: 24 }, // Mobile size
-        'Jordan-walker': { width: 24, height: 24 }, // Mobile size
-        'HARA': { width: 24, height: 24 } // Mobile size
+        'Swampfoot': { width: 22, height: 22 }, // Mobile size
+        'Owen-Givens': { width: 22, height: 22 }, // Mobile size
+        'Mannisupreme': { width: 22, height: 22 }, // Mobile size
+        'Jordan-walker': { width: 22, height: 22 }, // Mobile size
+        'HARA': { width: 22, height: 22 } // Mobile size
     }
 };
 
