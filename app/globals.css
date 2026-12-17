@@ -1236,6 +1236,7 @@ body:not(.mobile-device) {
 
 .mobile-device .personal-icons {
     gap: 0;
+    margin-left: 2px;
 }
 
 .personal-icon {
@@ -1257,7 +1258,7 @@ body:not(.mobile-device) {
     width: 36px;
     height: 36px;
     min-height: 36px;
-    margin: 4px 2px;
+    margin: 4px 1px;
 }
 
 .personal-icon:hover {
@@ -1350,6 +1351,11 @@ body:not(.mobile-device) {
     flex-shrink: 0;
 }
 
+.mobile-device .taskbar-right {
+    gap: 3px;
+    margin-right: 3px;
+}
+
 .system-tray {
     display: flex;
     align-items: center;
@@ -1360,6 +1366,10 @@ body:not(.mobile-device) {
     background: #c0c0c0;
     flex-shrink: 0;
     white-space: nowrap;
+}
+
+.mobile-device .system-tray {
+    padding: 2px 5px;
 }
 
 .mobile-device .tray-icons {
@@ -1376,6 +1386,10 @@ body:not(.mobile-device) {
     white-space: nowrap;
 }
 
+.mobile-device .clock {
+    font-size: 11px;
+}
+
 .next-drop {
     display: flex;
     flex-direction: column;
@@ -1390,7 +1404,7 @@ body:not(.mobile-device) {
 }
 
 .mobile-device .next-drop {
-    padding: 2px 4px;
+    padding: 2px 3px;
 }
 
 .next-label {
