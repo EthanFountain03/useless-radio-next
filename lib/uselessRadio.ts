@@ -767,9 +767,9 @@ function createWindow(appName) {
                     imageSize: '400px'
                 },
                 'HARA': {
-                    role: 'FILLER ROLE',
-                    bio: 'FILLER BIO — replace with HARA\'s real bio.',
-                    skills: 'FILLER SKILLS',
+                    role: 'DJ/Developer/Designer',
+                    bio: 'DJ, developer, designer, using creativity to keep the platform connected.',
+                    skills: 'DJing, Web/App Development, Sewing, Embroidering, Designing',
                     image: 'z.hara.png',
                     imageSize: '400px'
                 }
