@@ -1930,8 +1930,8 @@ function setupVideoAdminControls() {
 
         // Notify all app users about the new video
         videoAdminSetStatus('Video added! Notifying...');
-        const notifResult = await sendPushNotification('New Video', `"${title}" just dropped on Useless Radio`);
-        videoAdminSetStatus(notifResult.error ? 'Added (notify failed)' : `Added & sent to ${notifResult.sent} device(s)`);
+        const { push, email } = await notifyUsers('New Video', `"${title}" just dropped on Useless Radio`);
+        videoAdminSetStatus(_formatNotifyStatus('Added', push, email));
     });
 }
 
@@ -3884,6 +3884,10 @@ const ProfileModal = {
                 <label for="profileBio">Bio</label>
                 <textarea id="profileBio" class="auth-field" rows="3"
                     placeholder="Say something..." maxlength="200">${e(p?.bio || '')}</textarea>
+                <label class="auth-checkbox-row" for="profileEmailOptIn" style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="profileEmailOptIn" ${p?.email_opt_in === false ? '' : 'checked'}>
+                    Email me about new drops, videos &amp; tickets
+                </label>
                 <div id="profileStatusMsg" class="auth-status-msg"></div>
                 <div class="auth-profile-actions">
                     <button class="auth-btn auth-btn-danger" id="signOutBtn">Sign Out</button>
@@ -3906,11 +3910,13 @@ const ProfileModal = {
             return;
         }
         if (saveBtn) saveBtn.disabled = true;
+        const emailOptIn = !!document.getElementById('profileEmailOptIn')?.checked;
         const { error } = await supabaseClient.from('profiles').upsert({
             id: Auth.currentUser.id,
             display_name: displayName,
             bio: bio || '',
             email: Auth.currentUser.email,
+            email_opt_in: emailOptIn,
             updated_at: new Date().toISOString()
         });
         if (saveBtn) saveBtn.disabled = false;
@@ -4398,8 +4404,8 @@ const ToolsPanel = {
             // 6. One push notification for the whole drop
             if (g('dd_notify')?.checked) {
                 setStatus('Dropped! Notifying...');
-                const nr = await sendPushNotification(`${title} — OUT NOW`, 'New drop on Useless Radio. Go listen.');
-                setStatus(nr.error ? `Dropped! (notify failed: ${nr.error})` : `Dropped! Sent to ${nr.sent} device(s) 🚀`);
+                const { push, email } = await notifyUsers(`${title} — OUT NOW`, 'New drop on Useless Radio. Go listen.');
+                setStatus(`${_formatNotifyStatus('Dropped!', push, email)} 🚀`);
             } else {
                 setStatus('Dropped! 🚀');
             }
@@ -4618,8 +4624,8 @@ const ToolsPanel = {
                     : updates.popup_ticket_active ? (updates.popup_ticket_title || 'Get Tickets')
                     : updates.popup_album_active  ? (updates.popup_album_title  || 'New Drop')
                     : 'Check out Useless Radio';
-                const nr = await sendPushNotification(notifTitle, 'New update on Useless Radio');
-                if (statusEl) { statusEl.textContent = nr.error ? `Saved (notify failed: ${nr.error})` : `Saved & sent to ${nr.sent} device(s)`; statusEl.className = 'tools-status'; }
+                const { push, email } = await notifyUsers(notifTitle, 'New update on Useless Radio');
+                if (statusEl) { statusEl.textContent = _formatNotifyStatus('Saved', push, email); statusEl.className = 'tools-status'; }
             } else {
                 if (statusEl) { statusEl.textContent = 'Saved!'; statusEl.className = 'tools-status'; }
             }
@@ -4711,12 +4717,12 @@ const ToolsPanel = {
         }
         if (btn) btn.disabled = true;
         if (statusEl) { statusEl.textContent = 'Sending...'; statusEl.className = 'tools-status'; }
-        const result = await sendPushNotification(title, bodyEl?.value.trim() || '');
+        const { push, email } = await notifyUsers(title, bodyEl?.value.trim() || '');
         if (btn) btn.disabled = false;
-        if (result.error) {
-            if (statusEl) { statusEl.textContent = 'Error: ' + result.error; statusEl.className = 'tools-status error'; }
+        if (push.error && email.error) {
+            if (statusEl) { statusEl.textContent = `Error: push ${push.error}, email ${email.error}`; statusEl.className = 'tools-status error'; }
         } else {
-            if (statusEl) { statusEl.textContent = `Sent to ${result.sent} device(s)`; statusEl.className = 'tools-status'; }
+            if (statusEl) { statusEl.textContent = _formatNotifyStatus('Notified', push, email); statusEl.className = 'tools-status'; }
             if (titleEl) titleEl.value = '';
             if (bodyEl)  bodyEl.value  = '';
             setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3000);
@@ -4854,6 +4860,47 @@ async function sendPushNotification(title, body) {
     } catch (e) {
         return { error: e.message };
     }
+}
+
+// Calls the send-email Edge Function; returns { sent, error }
+async function sendEmailNotification(title, body) {
+    try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (!session) return { error: 'Not authenticated' };
+        const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${session.access_token}`,
+                'apikey': SUPABASE_ANON_KEY,
+            },
+            body: JSON.stringify({ title, body: body || '' })
+        });
+        const result = await resp.json();
+        if (!resp.ok) return { error: result.error || resp.statusText };
+        return result;
+    } catch (e) {
+        return { error: e.message };
+    }
+}
+
+// Fires push + email together; callers report both counts from the merged result
+async function notifyUsers(title, body) {
+    const [push, email] = await Promise.all([
+        sendPushNotification(title, body),
+        sendEmailNotification(title, body)
+    ]);
+    return { push, email };
+}
+
+// Builds one status line out of a notifyUsers() result, e.g. "Added & sent to 3 device(s), 48 email(s)"
+function _formatNotifyStatus(prefix, push, email) {
+    const parts = [];
+    if (push.error)  parts.push(`push failed: ${push.error}`);
+    else             parts.push(`${push.sent} device(s)`);
+    if (email.error) parts.push(`email failed: ${email.error}`);
+    else             parts.push(`${email.sent} email(s)`);
+    return `${prefix} & sent to ${parts.join(', ')}`;
 }
 
 // Auth boot is handled by initApp() called from React useEffect
