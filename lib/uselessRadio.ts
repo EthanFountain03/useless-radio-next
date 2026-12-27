@@ -4899,7 +4899,7 @@ function _formatNotifyStatus(prefix, push, email) {
     if (push.error)  parts.push(`push failed: ${push.error}`);
     else             parts.push(`${push.sent} device(s)`);
     if (email.error) parts.push(`email failed: ${email.error}`);
-    else             parts.push(`${email.sent} email(s)`);
+    else             parts.push(`${email.sent} email(s)${email.failed ? ` (${email.failed} failed)` : ''}`);
     return `${prefix} & sent to ${parts.join(', ')}`;
 }
 

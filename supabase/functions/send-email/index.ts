@@ -85,8 +85,10 @@ Deno.serve(async (req) => {
 
     let sent = 0
     const errors: string[] = []
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-    // Send one at a time (small list, keeps us comfortably under Resend's free-tier rate limit)
+    // Resend's default rate limit is 2 requests/second — pace sends and retry
+    // once on 429 so a list bigger than that doesn't silently lose recipients.
     for (const r of recipients) {
       if (!r.email) continue
       try {
@@ -104,7 +106,7 @@ Deno.serve(async (req) => {
             </p>
           </div>`
 
-        const res = await fetch('https://api.resend.com/emails', {
+        let res = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${resendKey}`,
@@ -112,6 +114,19 @@ Deno.serve(async (req) => {
           },
           body: JSON.stringify({ from: fromEmail, to: r.email, subject: title, html })
         })
+
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get('Retry-After')) || 1
+          await sleep(retryAfter * 1000)
+          res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${resendKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ from: fromEmail, to: r.email, subject: title, html })
+          })
+        }
 
         if (res.ok) {
           sent++
@@ -122,6 +137,8 @@ Deno.serve(async (req) => {
       } catch (e) {
         errors.push(`${r.email}: ${(e as Error).message}`)
       }
+
+      await sleep(550)
     }
 
     return new Response(JSON.stringify({ sent, failed: errors.length, errors: errors.slice(0, 5) }), {
