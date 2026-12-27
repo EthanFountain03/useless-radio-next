@@ -4016,7 +4016,8 @@ const WallpaperPicker = {
                     <label class="wallpaper-tile${isCustom ? ' selected' : ''}" data-wp="custom">
                         <input type="radio" name="wp_choice" value="custom" ${isCustom ? 'checked' : ''} style="display:none;">
                         <img id="wp_custom_preview" src="${isCustom ? _esc(current) : ''}" alt="Custom" style="${isCustom ? '' : 'display:none'}">
-                        <span id="wp_custom_label">${isCustom ? 'Your Upload' : 'Upload Your Own'}</span>
+                        <span id="wp_custom_plus" style="display:flex;align-items:center;justify-content:center;width:76px;height:48px;font-size:26px;line-height:1;color:#555;border:1px inset #808080;background:#fff;${isCustom ? 'display:none;' : ''}">+</span>
+                        <span id="wp_custom_label" style="${isCustom ? '' : 'display:none'}">Your Upload</span>
                     </label>
                 </div>
                 <div id="wp_upload_row" class="wallpaper-upload-row" style="${isCustom ? '' : 'display:none'}">
@@ -4054,9 +4055,11 @@ const WallpaperPicker = {
             const file = e.target.files[0];
             if (!file) return;
             const preview = document.getElementById('wp_custom_preview');
+            const plus = document.getElementById('wp_custom_plus');
             const label = document.getElementById('wp_custom_label');
             if (preview) { preview.src = URL.createObjectURL(file); preview.style.display = 'block'; }
-            if (label) label.textContent = file.name;
+            if (plus) plus.style.display = 'none';
+            if (label) { label.style.display = ''; label.textContent = file.name; }
         });
     },
 
