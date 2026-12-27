@@ -767,7 +767,7 @@ function createWindow(appName) {
                     imageSize: '400px'
                 },
                 'HARA': {
-                    role: 'DJ/Developer/Designer',
+                    role: 'Tech',
                     bio: 'DJ, developer, designer, using creativity to keep the platform connected.',
                     skills: 'DJing, Web/App Development, Sewing, Embroidering, Designing',
                     image: 'z.hara.png',
