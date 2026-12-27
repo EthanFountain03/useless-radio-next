@@ -1945,7 +1945,7 @@ function setupVideoAdminControls() {
 
         // Notify all app users about the new video
         videoAdminSetStatus('Video added! Notifying...');
-        const { push, email } = await notifyUsers('New Video', `"${title}" just dropped on Useless Radio`);
+        const { push, email } = await notifyUsers('New Video', `"${title}" just dropped on Useless Radio`, 'video');
         videoAdminSetStatus(_formatNotifyStatus('Added', push, email));
     });
 }
@@ -3670,6 +3670,14 @@ const Auth = {
 
     _updateUI() {
         try { applyWallpaper(); } catch (e) {}
+        // If this device's push token registered before sign-in finished, link it now
+        // so notification-category prefs can be applied to it.
+        if (this.currentUser && window._lastApnsToken) {
+            supabaseClient.from('push_tokens')
+                .update({ user_id: this.currentUser.id })
+                .eq('device_token', window._lastApnsToken)
+                .then(() => {}, () => {});
+        }
         const isSignedIn = !!this.currentUser;
         const displayName = this.currentProfile?.display_name
             || this.currentUser?.user_metadata?.full_name
@@ -3901,10 +3909,7 @@ const ProfileModal = {
                 <label for="profileBio">Bio</label>
                 <textarea id="profileBio" class="auth-field" rows="3"
                     placeholder="Say something..." maxlength="200">${e(p?.bio || '')}</textarea>
-                <label class="auth-checkbox-row" for="profileEmailOptIn" style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="profileEmailOptIn" ${p?.email_opt_in === false ? '' : 'checked'}>
-                    Email me about new drops, videos &amp; tickets
-                </label>
+                ${NotificationPrefs.html(p)}
                 ${WallpaperPicker.html(p)}
                 <div id="profileStatusMsg" class="auth-status-msg"></div>
                 <div class="auth-profile-actions">
@@ -3928,14 +3933,13 @@ const ProfileModal = {
             return;
         }
         if (saveBtn) saveBtn.disabled = true;
-        const emailOptIn = !!document.getElementById('profileEmailOptIn')?.checked;
         const saveData = {
             id: Auth.currentUser.id,
             display_name: displayName,
             bio: bio || '',
             email: Auth.currentUser.email,
-            email_opt_in: emailOptIn,
-            updated_at: new Date().toISOString()
+            updated_at: new Date().toISOString(),
+            ...NotificationPrefs.collect()
         };
         try {
             Object.assign(saveData, await WallpaperPicker.collect(
@@ -4096,6 +4100,48 @@ const WallpaperPicker = {
         } else {
             result.wallpaper_mobile_url = null;
         }
+        return result;
+    }
+};
+
+/* ============================================================
+   NOTIFICATION PREFERENCES — shared by both profile panels.
+   Every signed-in user picks which notification categories (push +
+   email together) they want; categories are defined in NOTIFY_TYPES.
+   ============================================================ */
+const NotificationPrefs = {
+    // 'video'/'drop'/'ticket' pluralize; 'general'/'live' map to themselves.
+    _col(value) {
+        const plural = { video: 'videos', drop: 'drops', ticket: 'tickets' };
+        return `notify_${plural[value] || value}`;
+    },
+
+    html(profile) {
+        const p = profile || {};
+        return `
+            <div class="popup-config-row" style="display:block;margin-top:8px;">
+                <label class="popup-label">Notifications</label>
+                <div class="tools-field-hint" style="margin-bottom:4px;">Choose what you want to hear about — sent by push and email.</div>
+                ${NOTIFY_TYPES.map(t => `
+                    <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;cursor:pointer;">
+                        <input type="checkbox" id="np_${t.value}" ${p[this._col(t.value)] === false ? '' : 'checked'}>
+                        ${t.label}
+                    </label>`).join('')}
+            </div>`;
+    },
+
+    // Resolves the checkboxes into the profiles columns to merge into an upsert payload.
+    // email_opt_in tracks whether any category is on, so a prior email unsubscribe can be
+    // reversed just by turning a category back on and saving.
+    collect() {
+        const result = {};
+        let anyOn = false;
+        NOTIFY_TYPES.forEach(t => {
+            const on = !!document.getElementById(`np_${t.value}`)?.checked;
+            result[this._col(t.value)] = on;
+            if (on) anyOn = true;
+        });
+        result.email_opt_in = anyOn;
         return result;
     }
 };
@@ -4550,7 +4596,7 @@ const ToolsPanel = {
             // 6. One push notification for the whole drop
             if (g('dd_notify')?.checked) {
                 setStatus('Dropped! Notifying...');
-                const { push, email } = await notifyUsers(`${title} — OUT NOW`, 'New drop on Useless Radio. Go listen.');
+                const { push, email } = await notifyUsers(`${title} — OUT NOW`, 'New drop on Useless Radio. Go listen.', 'drop');
                 setStatus(`${_formatNotifyStatus('Dropped!', push, email)} 🚀`);
             } else {
                 setStatus('Dropped! 🚀');
@@ -4595,8 +4641,11 @@ const ToolsPanel = {
             </div>
             <div class="tools-panel-section" style="margin-top:8px;border-top:1px solid #c0c0c0;padding-top:10px;">
                 <label class="popup-label" style="font-weight:bold;">🔔 Send Push Notification</label>
-                <p style="font-size:10px;color:#666;margin:4px 0 8px;">Send a custom alert to all app users.</p>
-                <input class="tools-field" id="notif_title" placeholder="Title (required)" maxlength="60">
+                <p style="font-size:10px;color:#666;margin:4px 0 8px;">Send a custom alert. Only reaches users who haven't opted out of the category below — pick "Live Alerts" when you go live on Twitch/YouTube.</p>
+                <select class="tools-field" id="notif_type">
+                    ${NOTIFY_TYPES.map(t => `<option value="${t.value}">${_esc(t.label)}</option>`).join('')}
+                </select>
+                <input class="tools-field" id="notif_title" placeholder="Title (required)" maxlength="60" style="margin-top:4px;">
                 <input class="tools-field" id="notif_body" placeholder="Body message (optional)" maxlength="120" style="margin-top:4px;">
                 <div class="tools-save-bar" style="margin-top:6px;">
                     <span class="tools-status" id="notifStatus"></span>
@@ -4633,6 +4682,7 @@ const ToolsPanel = {
                         </div>
                     </div>
                 </div>
+                ${NotificationPrefs.html(p)}
                 ${WallpaperPicker.html(p)}
             </div>
             <div class="tools-save-bar">
@@ -4772,7 +4822,10 @@ const ToolsPanel = {
                     : updates.popup_ticket_active ? (updates.popup_ticket_title || 'Get Tickets')
                     : updates.popup_album_active  ? (updates.popup_album_title  || 'New Drop')
                     : 'Check out Useless Radio';
-                const { push, email } = await notifyUsers(notifTitle, 'New update on Useless Radio');
+                const notifType = updates.popup_ticket_active ? 'ticket'
+                    : updates.popup_album_active ? 'drop'
+                    : 'general';
+                const { push, email } = await notifyUsers(notifTitle, 'New update on Useless Radio', notifType);
                 if (statusEl) { statusEl.textContent = _formatNotifyStatus('Saved', push, email); statusEl.className = 'tools-status'; }
             } else {
                 if (statusEl) { statusEl.textContent = 'Saved!'; statusEl.className = 'tools-status'; }
@@ -4821,7 +4874,7 @@ const ToolsPanel = {
             if (btn) btn.disabled = false;
             return;
         }
-        const saveData = { id: Auth.currentUser.id, display_name: displayName, bio: v('pf_bio'), email: Auth.currentUser.email, updated_at: new Date().toISOString() };
+        const saveData = { id: Auth.currentUser.id, display_name: displayName, bio: v('pf_bio'), email: Auth.currentUser.email, updated_at: new Date().toISOString(), ...NotificationPrefs.collect() };
         const file = g('toolsAvatarFile')?.files?.[0];
         if (file) {
             if (file.size > 2 * 1024 * 1024) {
@@ -4866,6 +4919,7 @@ const ToolsPanel = {
     async _sendNotif() {
         const titleEl  = document.getElementById('notif_title');
         const bodyEl   = document.getElementById('notif_body');
+        const typeEl   = document.getElementById('notif_type');
         const statusEl = document.getElementById('notifStatus');
         const btn      = document.getElementById('sendNotifBtn');
         const title    = titleEl?.value.trim();
@@ -4875,7 +4929,7 @@ const ToolsPanel = {
         }
         if (btn) btn.disabled = true;
         if (statusEl) { statusEl.textContent = 'Sending...'; statusEl.className = 'tools-status'; }
-        const { push, email } = await notifyUsers(title, bodyEl?.value.trim() || '');
+        const { push, email } = await notifyUsers(title, bodyEl?.value.trim() || '', typeEl?.value || 'general');
         if (btn) btn.disabled = false;
         if (push.error && email.error) {
             if (statusEl) { statusEl.textContent = `Error: push ${push.error}, email ${email.error}`; statusEl.className = 'tools-status error'; }
@@ -4992,14 +5046,25 @@ function forumFlagPost(postId, authorName) {
 // APNs token bridge — native iOS app injects the device token via evaluateJavaScript
 window.onNativeApnsToken = async function(token) {
     if (!token) return;
+    window._lastApnsToken = token;
     await supabaseClient.from('push_tokens').upsert(
-        { device_token: token, platform: 'ios', updated_at: new Date().toISOString() },
+        { device_token: token, platform: 'ios', user_id: Auth.currentUser?.id || null, updated_at: new Date().toISOString() },
         { onConflict: 'device_token' }
     );
 };
 
+// Notification categories users can individually opt in/out of — kept in sync
+// with the TYPE_COLUMN maps in supabase/functions/send-push and send-email.
+const NOTIFY_TYPES = [
+    { value: 'general', label: '🔔 Direct Announcements' },
+    { value: 'video',   label: '🎬 New Videos' },
+    { value: 'drop',    label: '💿 New Drops & Albums' },
+    { value: 'ticket',  label: '🎟 Tickets & Events' },
+    { value: 'live',    label: '📡 Live Alerts (Twitch/YouTube)' },
+];
+
 // Calls the send-push Edge Function; returns { sent, error }
-async function sendPushNotification(title, body) {
+async function sendPushNotification(title, body, type) {
     try {
         const { data: { session } } = await supabaseClient.auth.getSession();
         if (!session) return { error: 'Not authenticated' };
@@ -5010,7 +5075,7 @@ async function sendPushNotification(title, body) {
                 'Authorization': `Bearer ${session.access_token}`,
                 'apikey': SUPABASE_ANON_KEY,
             },
-            body: JSON.stringify({ title, body: body || '' })
+            body: JSON.stringify({ title, body: body || '', type: type || 'general' })
         });
         const result = await resp.json();
         if (!resp.ok) return { error: result.error || resp.statusText };
@@ -5021,7 +5086,7 @@ async function sendPushNotification(title, body) {
 }
 
 // Calls the send-email Edge Function; returns { sent, error }
-async function sendEmailNotification(title, body) {
+async function sendEmailNotification(title, body, type) {
     try {
         const { data: { session } } = await supabaseClient.auth.getSession();
         if (!session) return { error: 'Not authenticated' };
@@ -5032,7 +5097,7 @@ async function sendEmailNotification(title, body) {
                 'Authorization': `Bearer ${session.access_token}`,
                 'apikey': SUPABASE_ANON_KEY,
             },
-            body: JSON.stringify({ title, body: body || '' })
+            body: JSON.stringify({ title, body: body || '', type: type || 'general' })
         });
         const result = await resp.json();
         if (!resp.ok) return { error: result.error || resp.statusText };
@@ -5042,11 +5107,13 @@ async function sendEmailNotification(title, body) {
     }
 }
 
-// Fires push + email together; callers report both counts from the merged result
-async function notifyUsers(title, body) {
+// Fires push + email together; callers report both counts from the merged result.
+// `type` is one of NOTIFY_TYPES' values and gates delivery by the recipient's
+// per-category notification prefs (defaults to 'general').
+async function notifyUsers(title, body, type) {
     const [push, email] = await Promise.all([
-        sendPushNotification(title, body),
-        sendEmailNotification(title, body)
+        sendPushNotification(title, body, type),
+        sendEmailNotification(title, body, type)
     ]);
     return { push, email };
 }

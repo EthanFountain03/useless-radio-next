@@ -53,12 +53,18 @@ Deno.serve(async (req) => {
       })
     }
 
-    const { title, body } = await req.json()
+    const { title, body, type } = await req.json()
     if (!title) {
       return new Response(JSON.stringify({ error: 'title is required' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
+    // Keep in sync with NOTIFY_TYPES in lib/uselessRadio.ts
+    const TYPE_COLUMN: Record<string, string> = {
+      general: 'notify_general', video: 'notify_videos', drop: 'notify_drops',
+      ticket: 'notify_tickets', live: 'notify_live',
+    }
+    const prefColumn = TYPE_COLUMN[type] || 'notify_general'
 
     // Read all opted-in emails using service role (bypasses RLS)
     const serviceClient = createClient(
@@ -69,6 +75,7 @@ Deno.serve(async (req) => {
       .from('profiles')
       .select('id, email')
       .eq('email_opt_in', true)
+      .eq(prefColumn, true)
       .not('email', 'is', null)
 
     if (recipientsError) throw recipientsError

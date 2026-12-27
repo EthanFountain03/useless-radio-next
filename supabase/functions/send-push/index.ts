@@ -46,24 +46,41 @@ Deno.serve(async (req) => {
       })
     }
 
-    const { title, body } = await req.json()
+    const { title, body, type } = await req.json()
     if (!title) {
       return new Response(JSON.stringify({ error: 'title is required' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
+    // Keep in sync with NOTIFY_TYPES in lib/uselessRadio.ts
+    const TYPE_COLUMN: Record<string, string> = {
+      general: 'notify_general', video: 'notify_videos', drop: 'notify_drops',
+      ticket: 'notify_tickets', live: 'notify_live',
+    }
+    const prefColumn = TYPE_COLUMN[type] || 'notify_general'
 
     // Read all device tokens using service role (bypasses RLS)
     const serviceClient = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
-    const { data: tokens, error: tokensError } = await serviceClient
+
+    // Users who've turned this category off — their linked devices are skipped.
+    // Devices with no user_id (registered before sign-in, or never linked) always get it.
+    const { data: optedOut, error: optedOutError } = await serviceClient
+      .from('profiles')
+      .select('id')
+      .eq(prefColumn, false)
+    if (optedOutError) throw optedOutError
+    const optedOutIds = new Set((optedOut || []).map((p: { id: string }) => p.id))
+
+    const { data: allTokens, error: tokensError } = await serviceClient
       .from('push_tokens')
-      .select('device_token')
+      .select('device_token, user_id')
 
     if (tokensError) throw tokensError
-    if (!tokens?.length) {
+    const tokens = (allTokens || []).filter((t: { user_id: string | null }) => !t.user_id || !optedOutIds.has(t.user_id))
+    if (!tokens.length) {
       return new Response(JSON.stringify({ sent: 0, message: 'No registered devices' }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
