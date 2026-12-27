@@ -7,6 +7,20 @@ const supabaseClient    = typeof window !== 'undefined'
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
+// Wallpaper presets — signed-in users pick one of these or upload their own (see WallpaperPicker)
+const WALLPAPER_DEFAULT_URL = '/z.UselessWallpaperDefault.png';
+const WALLPAPER_CLASSIC_URL = '/z.UselessWallpaper.JPG';
+
+function applyWallpaper() {
+    const desktop = document.querySelector('.desktop');
+    if (!desktop) return;
+    const p = Auth.currentProfile;
+    const desktopUrl = p?.wallpaper_desktop_url || WALLPAPER_DEFAULT_URL;
+    const mobileUrl  = p?.wallpaper_mobile_url  || desktopUrl;
+    const url = (typeof window !== 'undefined' && window.IS_MOBILE_DEVICE) ? mobileUrl : desktopUrl;
+    desktop.style.backgroundImage = `url('${url}')`;
+}
+
 function setupExistingWindows() {
     // Setup media player windows
     setupMediaPlayerWindow('video');
@@ -1348,6 +1362,7 @@ function launchStartupVideo() {
 // ========== END STARTUP VIDEO POPUP ==========
 
 function initializeDesktop() {
+    applyWallpaper();
     updateClock();
     setInterval(updateClock, 1000);
     createMannivirusPixels();
@@ -3654,6 +3669,7 @@ const Auth = {
     },
 
     _updateUI() {
+        try { applyWallpaper(); } catch (e) {}
         const isSignedIn = !!this.currentUser;
         const displayName = this.currentProfile?.display_name
             || this.currentUser?.user_metadata?.full_name
@@ -3836,6 +3852,7 @@ const ProfileModal = {
             this.modal?.querySelector('.auth-modal')?.classList.remove('tools-modal');
             body.style.padding = '';
             body.innerHTML = this._profileHTML();
+            WallpaperPicker.bindHandlers();
             document.getElementById('saveProfileBtn')?.addEventListener('click', () => this._save());
             document.getElementById('signOutBtn')?.addEventListener('click', async () => { await Auth.signOut(); this.close(); });
             document.getElementById('cancelProfileBtn')?.addEventListener('click', () => this.close());
@@ -3888,6 +3905,7 @@ const ProfileModal = {
                     <input type="checkbox" id="profileEmailOptIn" ${p?.email_opt_in === false ? '' : 'checked'}>
                     Email me about new drops, videos &amp; tickets
                 </label>
+                ${WallpaperPicker.html(p)}
                 <div id="profileStatusMsg" class="auth-status-msg"></div>
                 <div class="auth-profile-actions">
                     <button class="auth-btn auth-btn-danger" id="signOutBtn">Sign Out</button>
@@ -3911,14 +3929,25 @@ const ProfileModal = {
         }
         if (saveBtn) saveBtn.disabled = true;
         const emailOptIn = !!document.getElementById('profileEmailOptIn')?.checked;
-        const { error } = await supabaseClient.from('profiles').upsert({
+        const saveData = {
             id: Auth.currentUser.id,
             display_name: displayName,
             bio: bio || '',
             email: Auth.currentUser.email,
             email_opt_in: emailOptIn,
             updated_at: new Date().toISOString()
-        });
+        };
+        try {
+            Object.assign(saveData, await WallpaperPicker.collect(
+                Auth.currentProfile, Auth.currentUser.id,
+                (msg) => { if (statusMsg) { statusMsg.textContent = msg; statusMsg.className = 'auth-status-msg'; } }
+            ));
+        } catch (e) {
+            if (saveBtn) saveBtn.disabled = false;
+            if (statusMsg) { statusMsg.textContent = e.message; statusMsg.className = 'auth-status-msg error'; }
+            return;
+        }
+        const { error } = await supabaseClient.from('profiles').upsert(saveData);
         if (saveBtn) saveBtn.disabled = false;
         if (error) {
             if (statusMsg) { statusMsg.textContent = 'Error saving — please try again.'; statusMsg.className = 'auth-status-msg error'; }
@@ -3953,6 +3982,123 @@ const ProfileModal = {
 function _esc(s) {
     return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+
+/* ============================================================
+   WALLPAPER PICKER — shared by the groupie profile panel and the
+   member/admin tools profile tab. Every signed-in user, any role,
+   can pick a base preset or upload their own desktop/mobile image.
+   ============================================================ */
+const WallpaperPicker = {
+    html(profile) {
+        const p = profile || {};
+        const current = p.wallpaper_desktop_url || '';
+        const isClassic = current === WALLPAPER_CLASSIC_URL;
+        const isCustom = !!current && !isClassic;
+        const isDefault = !current;
+        return `
+            <div class="popup-config-row" style="display:block;margin-top:8px;">
+                <label class="popup-label">Desktop Wallpaper</label>
+                <div class="wallpaper-options">
+                    <label class="wallpaper-tile${isDefault ? ' selected' : ''}" data-wp="default">
+                        <input type="radio" name="wp_choice" value="default" ${isDefault ? 'checked' : ''} style="display:none;">
+                        <img src="${WALLPAPER_DEFAULT_URL}" alt="Default">
+                        <span>Useless (Default)</span>
+                    </label>
+                    <label class="wallpaper-tile${isClassic ? ' selected' : ''}" data-wp="classic">
+                        <input type="radio" name="wp_choice" value="classic" ${isClassic ? 'checked' : ''} style="display:none;">
+                        <img src="${WALLPAPER_CLASSIC_URL}" alt="Classic">
+                        <span>Classic</span>
+                    </label>
+                    <label class="wallpaper-tile${isCustom ? ' selected' : ''}" data-wp="custom">
+                        <input type="radio" name="wp_choice" value="custom" ${isCustom ? 'checked' : ''} style="display:none;">
+                        <img id="wp_custom_preview" src="${isCustom ? _esc(current) : ''}" alt="Custom" style="${isCustom ? '' : 'display:none'}">
+                        <span id="wp_custom_label">${isCustom ? 'Your Upload' : 'Upload Your Own'}</span>
+                    </label>
+                </div>
+                <div id="wp_upload_row" class="wallpaper-upload-row" style="${isCustom ? '' : 'display:none'}">
+                    <label for="wp_desktop_file" class="auth-btn auth-file-label">Browse Desktop Image...</label>
+                    <input type="file" id="wp_desktop_file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:10px;margin-top:8px;cursor:pointer;">
+                        <input type="checkbox" id="wp_mobile_diff" ${p.wallpaper_mobile_url ? 'checked' : ''}> Use a different image on mobile
+                    </label>
+                    <div id="wp_mobile_file_row" style="margin-top:4px;${p.wallpaper_mobile_url ? '' : 'display:none'}">
+                        <label for="wp_mobile_file" class="auth-btn auth-file-label">Browse Mobile Image...</label>
+                        <input type="file" id="wp_mobile_file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;">
+                        ${p.wallpaper_mobile_url ? '<span class="tools-field-hint">Mobile image set — browse to replace.</span>' : ''}
+                    </div>
+                    <div class="tools-field-hint">JPG/PNG/GIF/WEBP — max 5MB each</div>
+                </div>
+            </div>`;
+    },
+
+    bindHandlers() {
+        document.querySelectorAll('.wallpaper-tile').forEach(tile => {
+            tile.addEventListener('click', () => {
+                document.querySelectorAll('.wallpaper-tile').forEach(t => t.classList.remove('selected'));
+                tile.classList.add('selected');
+                const radio = tile.querySelector('input[type="radio"]');
+                if (radio) radio.checked = true;
+                const row = document.getElementById('wp_upload_row');
+                if (row) row.style.display = tile.dataset.wp === 'custom' ? 'block' : 'none';
+            });
+        });
+        document.getElementById('wp_mobile_diff')?.addEventListener('change', (e) => {
+            const row = document.getElementById('wp_mobile_file_row');
+            if (row) row.style.display = e.target.checked ? 'block' : 'none';
+        });
+        document.getElementById('wp_desktop_file')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const preview = document.getElementById('wp_custom_preview');
+            const label = document.getElementById('wp_custom_label');
+            if (preview) { preview.src = URL.createObjectURL(file); preview.style.display = 'block'; }
+            if (label) label.textContent = file.name;
+        });
+    },
+
+    // Resolves the picker's current state into { wallpaper_desktop_url, wallpaper_mobile_url }
+    // to merge into a profiles upsert payload. Uploads any newly-chosen files along the way.
+    async collect(profile, userId, setStatus) {
+        const choice = document.querySelector('input[name="wp_choice"]:checked')?.value || 'default';
+        if (choice === 'default') return { wallpaper_desktop_url: null, wallpaper_mobile_url: null };
+        if (choice === 'classic') return { wallpaper_desktop_url: WALLPAPER_CLASSIC_URL, wallpaper_mobile_url: null };
+
+        const result = {};
+        const desktopFile = document.getElementById('wp_desktop_file')?.files?.[0];
+        if (desktopFile) {
+            if (desktopFile.size > 5 * 1024 * 1024) throw new Error('Desktop wallpaper must be under 5MB.');
+            setStatus?.('Uploading desktop wallpaper...');
+            const ext = desktopFile.name.split('.').pop().toLowerCase();
+            const path = `${userId}/desktop.${ext}`;
+            const { error } = await supabaseClient.storage.from('wallpapers').upload(path, desktopFile, { upsert: true, contentType: desktopFile.type });
+            if (error) throw new Error('Desktop wallpaper upload failed: ' + error.message);
+            result.wallpaper_desktop_url = supabaseClient.storage.from('wallpapers').getPublicUrl(path).data.publicUrl + `?t=${Date.now()}`;
+        } else {
+            const existing = profile?.wallpaper_desktop_url;
+            if (!existing || existing === WALLPAPER_CLASSIC_URL) throw new Error('Please browse to a desktop image to upload.');
+            result.wallpaper_desktop_url = existing;
+        }
+
+        const mobileWantsDiff = !!document.getElementById('wp_mobile_diff')?.checked;
+        if (mobileWantsDiff) {
+            const mobileFile = document.getElementById('wp_mobile_file')?.files?.[0];
+            if (mobileFile) {
+                if (mobileFile.size > 5 * 1024 * 1024) throw new Error('Mobile wallpaper must be under 5MB.');
+                setStatus?.('Uploading mobile wallpaper...');
+                const ext = mobileFile.name.split('.').pop().toLowerCase();
+                const path = `${userId}/mobile.${ext}`;
+                const { error } = await supabaseClient.storage.from('wallpapers').upload(path, mobileFile, { upsert: true, contentType: mobileFile.type });
+                if (error) throw new Error('Mobile wallpaper upload failed: ' + error.message);
+                result.wallpaper_mobile_url = supabaseClient.storage.from('wallpapers').getPublicUrl(path).data.publicUrl + `?t=${Date.now()}`;
+            } else {
+                result.wallpaper_mobile_url = profile?.wallpaper_mobile_url || null;
+            }
+        } else {
+            result.wallpaper_mobile_url = null;
+        }
+        return result;
+    }
+};
 
 /* ============================================================
    SITE SETTINGS  — single 'global' row in Supabase
@@ -4487,6 +4633,7 @@ const ToolsPanel = {
                         </div>
                     </div>
                 </div>
+                ${WallpaperPicker.html(p)}
             </div>
             <div class="tools-save-bar">
                 <span class="tools-status" id="profileStatus"></span>
@@ -4533,6 +4680,7 @@ const ToolsPanel = {
             if (preview) { preview.src = URL.createObjectURL(file); preview.style.display = 'block'; }
             if (empty)   empty.style.display = 'none';
         });
+        WallpaperPicker.bindHandlers();
         ['ticket', 'announcement', 'album'].forEach(key => {
             document.getElementById(`pp_${key}_photo_file`)?.addEventListener('change', (e) => {
                 const file = e.target.files[0];
@@ -4692,6 +4840,16 @@ const ToolsPanel = {
             }
             const { data: urlData } = supabaseClient.storage.from('avatars').getPublicUrl(path);
             saveData.avatar_url = urlData.publicUrl;
+        }
+        try {
+            Object.assign(saveData, await WallpaperPicker.collect(
+                Auth.currentProfile, Auth.currentUser.id,
+                (msg) => { if (statusEl) { statusEl.textContent = msg; statusEl.className = 'tools-status'; } }
+            ));
+        } catch (e) {
+            if (btn) btn.disabled = false;
+            if (statusEl) { statusEl.textContent = e.message; statusEl.className = 'tools-status error'; }
+            return;
         }
         const { error } = await supabaseClient.from('profiles').upsert(saveData);
         if (btn) btn.disabled = false;

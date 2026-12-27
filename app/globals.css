@@ -43,7 +43,7 @@ body:not(.mobile-device) {
 .desktop {
     width: 100vw;
     height: 100vh;
-    background: #008080 url('/z.UselessWallpaper.JPG') center/cover no-repeat;
+    background: #008080 url('/z.UselessWallpaperDefault.png') center/cover no-repeat;
     position: relative;
     overflow: hidden;
 }
@@ -1986,6 +1986,49 @@ body:not(.mobile-device) {
 .auth-file-label {
     display: inline-block;
     cursor: pointer;
+}
+
+/* Wallpaper picker (profile / tools panels) */
+.wallpaper-options {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+.wallpaper-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 86px;
+    padding: 4px;
+    cursor: pointer;
+    border: 2px inset #c0c0c0;
+    background: #d4d0c8;
+}
+.wallpaper-tile.selected {
+    border: 2px solid #000080;
+    background: #dcdcf5;
+}
+.wallpaper-tile img {
+    width: 76px;
+    height: 48px;
+    object-fit: cover;
+    border: 1px inset #808080;
+    background: #808080;
+    display: block;
+}
+.wallpaper-tile span {
+    font-size: 9px;
+    text-align: center;
+    line-height: 1.2;
+    word-break: break-word;
+    max-width: 80px;
+}
+.wallpaper-upload-row {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #a0a0a0;
 }
 
 /* ========================================
