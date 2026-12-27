@@ -32,9 +32,19 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_ANON_KEY')!,
       { global: { headers: { Authorization: authHeader } } }
     )
+    const { data: { user } } = await userClient.auth.getUser()
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Invalid session' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
+    // Filter to the caller's own row explicitly — profiles is readable by any
+    // authenticated user (for display names), so .single() alone would error
+    // whenever more than one row is visible under RLS.
     const { data: profile, error: profileError } = await userClient
       .from('profiles')
       .select('role')
+      .eq('id', user.id)
       .single()
 
     if (profileError || profile?.role !== 'admin') {
